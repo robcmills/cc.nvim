@@ -779,4 +779,107 @@ T['turn_end_jump_while_visible'] = function()
   end
 end
 
+-- ---------------------------------------------------------------------------
+-- Pickers that pass through the output window on their way out.
+--
+-- A buffer-list sidebar switches buffers with nvim_set_current_win(win) then
+-- nvim_set_current_buf(target) in one callback, and it skips unlisted
+-- windows such as the cc prompt, so it picks the output window. Entering and
+-- leaving output in the same tick is a transit, not a focus: it must not
+-- overwrite last_focus. Each step below is its own child:lua call so the
+-- scheduled transit flag clears between real focus changes.
+-- ---------------------------------------------------------------------------
+
+--- Enter output's window and swap a file into it in one callback, the way
+--- the sidebar does. Starts from whatever window is current.
+local function transit_through_output(child, file)
+  child:lua(FIND_BUF_BY_NAME .. string.format([[
+    local out_buf = find_buf_by_name('cc-nvim-output')
+    local out_win = vim.fn.bufwinid(out_buf)
+    if out_win == -1 then error('output not displayed') end
+    local file_buf = vim.fn.bufadd(%q)
+    vim.bo[file_buf].buflisted = true
+    vim.api.nvim_set_current_win(out_win)
+    vim.api.nvim_set_current_buf(file_buf)
+  ]], file))
+  child:sleep(200)
+end
+
+--- Come back the way the sidebar does: into the window holding `file`, then
+--- swap the output buffer in.
+local function return_to_output(child, file)
+  child:lua(FIND_BUF_BY_NAME .. string.format([[
+    local out_buf = find_buf_by_name('cc-nvim-output')
+    local file_win = vim.fn.bufwinid(vim.fn.bufnr(%q))
+    if file_win == -1 then error('file window not found') end
+    vim.api.nvim_set_current_win(file_win)
+    vim.api.nvim_set_current_buf(out_buf)
+  ]], file))
+  child:sleep(300)
+end
+
+local function assert_focus(child, want)
+  local after = current_state(child, 'cc-nvim-output')
+  local inst = capture_instance(child, 'cc-nvim-prompt')
+  if inst.error then error(inst.error) end
+  if not after.output_winid or not inst.prompt_winid then
+    error('cc layout not recreated')
+  end
+  local want_win = want == 'prompt' and inst.prompt_winid or after.output_winid
+  if after.cur_win ~= want_win then
+    error(string.format('expected focus on %s (winid=%s), got winid=%s buf=%q last_focus=%s',
+      want, tostring(want_win), tostring(after.cur_win), after.cur_buf_name,
+      tostring(inst.last_focus)))
+  end
+end
+
+T['prompt_focus_survives_sidebar_transit_through_output'] = function()
+  _G.child = h.spawn({ lines = 22, columns = 100 })
+  open_populated(_G.child)
+  force_alive(_G.child)
+  local inst = capture_instance(_G.child, 'cc-nvim-prompt')
+  if inst.error then error(inst.error) end
+
+  _G.child:lua(string.format('vim.api.nvim_set_current_win(%d)', inst.prompt_winid))
+  _G.child:sleep(50)
+  -- Prompt → sidebar (a separate window holding an unlisted scratch buffer).
+  _G.child:lua([[ vim.cmd('topleft vnew') ]])
+  _G.child:sleep(50)
+  transit_through_output(_G.child, 'plugin/cc.lua')
+  return_to_output(_G.child, 'plugin/cc.lua')
+  assert_focus(_G.child, 'prompt')
+end
+
+T['prompt_focus_survives_direct_transit_through_output'] = function()
+  _G.child = h.spawn({ lines = 22, columns = 100 })
+  open_populated(_G.child)
+  force_alive(_G.child)
+  local inst = capture_instance(_G.child, 'cc-nvim-prompt')
+  if inst.error then error(inst.error) end
+
+  -- :FocusNext straight from the prompt: content_win() skips the prompt and
+  -- picks output, so the prompt's own BufLeave is followed by a transit.
+  _G.child:lua(string.format('vim.api.nvim_set_current_win(%d)', inst.prompt_winid))
+  _G.child:sleep(50)
+  transit_through_output(_G.child, 'plugin/cc.lua')
+  return_to_output(_G.child, 'plugin/cc.lua')
+  assert_focus(_G.child, 'prompt')
+end
+
+T['output_focus_survives_sidebar_transit_through_output'] = function()
+  _G.child = h.spawn({ lines = 22, columns = 100 })
+  open_populated(_G.child)
+  force_alive(_G.child)
+  local inst = capture_instance(_G.child, 'cc-nvim-prompt')
+  if inst.error then error(inst.error) end
+
+  _G.child:lua(string.format('vim.api.nvim_set_current_win(%d)', inst.output_winid))
+  _G.child:sleep(50)
+  _G.child:lua([[ vim.cmd('topleft vnew') ]])
+  _G.child:sleep(50)
+  transit_through_output(_G.child, 'plugin/cc.lua')
+  return_to_output(_G.child, 'plugin/cc.lua')
+  assert_focus(_G.child, 'output')
+end
+
 return T
