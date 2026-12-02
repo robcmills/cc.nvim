@@ -43,6 +43,7 @@ M.VERSION = '0.12.0'
 ---@field saved_output_following_tail boolean? whether the output cursor was on the tail at the last close; reopen re-pins to the new tail instead of restoring saved_output_view
 ---@field saved_prompt_view table? prompt winsaveview snapshot from the last close, restored on reopen
 ---@field last_focus 'prompt'|'output'? which cc buffer the user was last in; restored on reopen
+---@field focus_transit table<'prompt'|'output', boolean>? cc buffers entered this tick; leaving one before the tick ends is a pass-through, not a focus
 ---@field user_fold_level integer? user's chosen foldlevel from the last close, restored on reopen
 ---@field auto_rename_in_flight boolean? true while the auto-rename subprocess is running
 ---@field auto_rename_handle userdata? libuv handle of the active auto-rename subprocess
@@ -153,28 +154,52 @@ end
 -- Buffer sidebar integration autocmds (scoped per-instance)
 -- ---------------------------------------------------------------------------
 
+-- Record the last-focused cc buffer so reopen can restore the user's window
+-- choice. BufLeave fires when leaving the buffer (including hops between
+-- output and prompt), so the value reflects the last position before the
+-- user navigates away from cc entirely. BufEnter would be wrong: it fires
+-- on output during the :bprev-back path (before BufWinEnter recreates the
+-- prompt companion) and would always clobber a prior 'prompt' value.
+--
+-- A buffer entered and left within one tick was passed through, not
+-- focused: a buffer-list sidebar does nvim_set_current_win(output_win) then
+-- nvim_set_current_buf(file) in one callback, because it skips the unlisted
+-- prompt window. Recording that leave would overwrite a 'prompt' value the
+-- user set a moment earlier.
+local function setup_focus_tracking(inst, group)
+  inst.focus_transit = {}
+  local function track(bufnr, which)
+    local function enter()
+      if inst.focus_transit[which] then return end
+      inst.focus_transit[which] = true
+      vim.schedule(function() inst.focus_transit[which] = nil end)
+    end
+    -- BufEnter, not WinEnter: `:vnew` from the prompt splits (WinEnter on the
+    -- prompt in the new window) and swaps in a new buffer in one command,
+    -- and that is a real departure from the prompt, not a pass-through.
+    vim.api.nvim_create_autocmd('BufEnter', {
+      group = group,
+      buffer = bufnr,
+      callback = enter,
+    })
+    vim.api.nvim_create_autocmd('BufLeave', {
+      group = group,
+      buffer = bufnr,
+      callback = function()
+        if not inst.focus_transit[which] then inst.last_focus = which end
+      end,
+    })
+  end
+  track(inst.output.bufnr, 'output')
+  track(inst.prompt.bufnr, 'prompt')
+end
+
 local function setup_buffer_autocmds(inst)
   local output_bufnr = inst.output.bufnr
   local prompt_bufnr = inst.prompt.bufnr
   local group = vim.api.nvim_create_augroup('cc.buffer_integration.' .. output_bufnr, { clear = true })
   require('cc.seen').attach(inst)
-
-  -- Record last-focused cc buffer so reopen can restore the user's window
-  -- choice. BufLeave fires when leaving the buffer (including hops between
-  -- output and prompt), so the value reflects the last position before the
-  -- user navigates away from cc entirely. BufEnter would be wrong: it fires
-  -- on output during the :bprev-back path (before BufWinEnter recreates the
-  -- prompt companion) and would always clobber a prior 'prompt' value.
-  vim.api.nvim_create_autocmd('BufLeave', {
-    group = group,
-    buffer = output_bufnr,
-    callback = function() inst.last_focus = 'output' end,
-  })
-  vim.api.nvim_create_autocmd('BufLeave', {
-    group = group,
-    buffer = prompt_bufnr,
-    callback = function() inst.last_focus = 'prompt' end,
-  })
+  setup_focus_tracking(inst, group)
 
   -- Snapshot both windows' views synchronously while their buffers are still
   -- visible in their respective windows. Either BufWinLeave handler may see
@@ -297,8 +322,9 @@ local function setup_buffer_autocmds(inst)
         if not output_win then return end
         -- Capture last_focus before any layout work: the steps below
         -- (split + nvim_set_current_buf(prompt) + nvim_set_current_win(output))
-        -- fire BufLeave on cc-nvim-prompt as a side effect, which would
-        -- overwrite inst.last_focus to 'prompt' regardless of where the
+        -- fire BufLeave on cc-nvim-output as a side effect (the split enters
+        -- output without a BufEnter, so it is not a transit), which would
+        -- overwrite inst.last_focus to 'output' regardless of where the
         -- user actually was.
         local saved_last_focus = inst.last_focus
         inst.output_winid = output_win
