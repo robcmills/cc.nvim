@@ -165,8 +165,7 @@ end
 -- focused: a buffer-list sidebar does nvim_set_current_win(output_win) then
 -- nvim_set_current_buf(file) in one callback, because it skips the unlisted
 -- prompt window. Recording that leave would overwrite a 'prompt' value the
--- user set a moment earlier. The same rule keeps the reopen layout pass's
--- own split/set_current_buf hops from rewriting last_focus.
+-- user set a moment earlier.
 local function setup_focus_tracking(inst, group)
   inst.focus_transit = {}
   local function track(bufnr, which)
@@ -323,8 +322,9 @@ local function setup_buffer_autocmds(inst)
         if not output_win then return end
         -- Capture last_focus before any layout work: the steps below
         -- (split + nvim_set_current_buf(prompt) + nvim_set_current_win(output))
-        -- fire BufLeave on cc-nvim-prompt as a side effect, which would
-        -- overwrite inst.last_focus to 'prompt' regardless of where the
+        -- fire BufLeave on cc-nvim-output as a side effect (the split enters
+        -- output without a BufEnter, so it is not a transit), which would
+        -- overwrite inst.last_focus to 'output' regardless of where the
         -- user actually was.
         local saved_last_focus = inst.last_focus
         inst.output_winid = output_win
