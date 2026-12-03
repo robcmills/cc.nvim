@@ -27,6 +27,22 @@ local function compute_display_rows(winid, bufnr)
   return total
 end
 
+--- Set the prompt window's height, re-anchoring the output to its tail if it
+--- was following it. Resizing the prompt resizes the output, and Vim keeps
+--- the output's cursor on about the same screen row instead of
+--- bottom-aligning it. On submit the echo is anchored while the grown prompt
+--- leaves the output a few rows; when the prompt shrinks back, a long wrapped
+--- last line was left at the top with empty rows below.
+---@param inst cc.Instance
+---@param winid integer prompt window
+---@param height integer
+local function set_height_keeping_tail(inst, winid, height)
+  local output = inst.output
+  local tailing = output and output.is_following_tail and output:is_following_tail()
+  pcall(vim.api.nvim_win_set_height, winid, height)
+  if tailing then output:follow_tail() end
+end
+
 --- Resize the prompt window to fit content. No-op if autosize is disabled,
 --- the window is invalid, or the prompt buffer no longer occupies it.
 ---@param inst cc.Instance
@@ -49,7 +65,7 @@ function M.resize(inst)
   -- works regardless of when the event fires.
   inst.expected_prompt_height = desired
   if vim.api.nvim_win_get_height(winid) ~= desired then
-    pcall(vim.api.nvim_win_set_height, winid, desired)
+    set_height_keeping_tail(inst, winid, desired)
   end
 end
 

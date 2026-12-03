@@ -927,6 +927,12 @@ function Output:_is_following_tail()
   end)
 end
 
+--- Public: whether the output is following its tail (see _is_following_tail).
+---@return boolean
+function Output:is_following_tail()
+  return self:_is_following_tail()
+end
+
 --- Public: force-activate tail mode by moving the cursor to the last
 --- line of the output window. Callers use this to guarantee subsequent
 --- appends follow the tail even if the user had scrolled up.
