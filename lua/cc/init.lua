@@ -1243,6 +1243,48 @@ function M.prompt_bufnr(bufnr)
   return inst.prompt:ensure_buffer()
 end
 
+--- The chat whose prompt window is open in the current tab: the one owning
+--- the current buffer first, else the first found among the tab's windows.
+---@return cc.Instance?
+local function instance_in_view()
+  local tab = vim.api.nvim_get_current_tabpage()
+  local function shown(inst)
+    local win = inst and inst.prompt_winid
+    return win and vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_tabpage(win) == tab
+      and vim.api.nvim_win_get_buf(win) == inst.prompt.bufnr
+  end
+  local inst = get_current_instance()
+  if shown(inst) then return inst end
+  for _, win in ipairs(vim.api.nvim_tabpage_list_wins(tab)) do
+    inst = find_instance(vim.api.nvim_win_get_buf(win))
+    if shown(inst) then return inst end
+  end
+  return nil
+end
+
+--- Public: focus the prompt of the chat in view and start insert mode at
+--- the end of its text, as `gp` then `A` would. Jarvis Voice's "dictation"
+--- calls it before Wispr pastes. Already in insert mode in that prompt:
+--- nothing moves. From normal mode, insert starts once the caller returns
+--- (`startinsert!`), so watch InsertEnter. Returns `false, err` when no
+--- chat's prompt is open in this tab.
+---@return boolean ok
+---@return string? err
+function M.focus_prompt()
+  local inst = instance_in_view()
+  if not inst then return false, 'no cc.nvim chat in view' end
+  local win = inst.prompt_winid
+  local insert = vim.api.nvim_get_mode().mode:sub(1, 1) == 'i'
+  if insert and vim.api.nvim_get_current_win() == win then return true end
+  vim.api.nvim_set_current_win(win)
+  local buf = inst.prompt.bufnr
+  local last = vim.api.nvim_buf_line_count(buf)
+  local line = vim.api.nvim_buf_get_lines(buf, last - 1, last, false)[1] or ''
+  vim.api.nvim_win_set_cursor(win, { last, #line })
+  if not insert then vim.cmd('startinsert!') end
+  return true
+end
+
 --- Public: submit `text` to the instance that owns `bufnr` (output or
 --- prompt buffer). Same pipeline as the prompt-buffer submit, including the
 --- mid-turn guard. Returns `false, err` for an unknown buffer, a dead

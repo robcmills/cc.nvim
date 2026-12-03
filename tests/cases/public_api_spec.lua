@@ -514,4 +514,51 @@ T['close']['without an argument closes the current instance'] = function()
   eq(r.valid, false)
 end
 
+T['focus_prompt'] = MiniTest.new_set()
+
+T['focus_prompt']['from the output in normal mode: prompt, end of text, insert'] = function()
+  _G.child.lua(INSTALL_FAKE .. [==[
+    local cc = require('cc')
+    local bufnr = cc.open({})
+    local inst = cc.find_instance(bufnr)
+    vim.cmd('stopinsert')
+    vim.api.nvim_buf_set_lines(inst.prompt.bufnr, 0, -1, false, { 'first line', 'draft' })
+    vim.api.nvim_win_set_cursor(inst.prompt_winid, { 1, 0 })
+    vim.api.nvim_set_current_win(inst.output_winid)
+    _G._r = { ok = cc.focus_prompt(), prompt_win = inst.prompt_winid }
+  ]==] .. RESTORE_FAKE)
+  local r = _G.child.lua_get('_G._r')
+  eq(r.ok, true)
+  eq(_G.child.api.nvim_get_current_win(), r.prompt_win)
+  eq(_G.child.api.nvim_get_mode().mode, 'i')
+  eq(_G.child.api.nvim_win_get_cursor(0), { 2, 5 }) -- after "draft", as `A` leaves it
+  _G.child.type_keys('<Esc>')
+end
+
+T['focus_prompt']['already inserting in the prompt: the cursor stays'] = function()
+  _G.child.lua(INSTALL_FAKE .. [==[
+    local cc = require('cc')
+    local bufnr = cc.open({})
+    local inst = cc.find_instance(bufnr)
+    vim.cmd('stopinsert')
+    vim.api.nvim_buf_set_lines(inst.prompt.bufnr, 0, -1, false, { 'first line', 'draft' })
+    vim.api.nvim_win_set_cursor(inst.prompt_winid, { 1, 3 })
+  ]==] .. RESTORE_FAKE)
+  _G.child.type_keys('i')
+  eq(_G.child.lua_get('{ require("cc").focus_prompt() }'), { true })
+  eq(_G.child.api.nvim_get_mode().mode, 'i')
+  eq(_G.child.api.nvim_win_get_cursor(0), { 1, 3 })
+  _G.child.type_keys('<Esc>')
+end
+
+T['focus_prompt']['no chat in this tab: false and a reason, nothing moves'] = function()
+  _G.child.lua([==[
+    vim.cmd('tabnew')
+    _G._win = vim.api.nvim_get_current_win()
+  ]==])
+  eq(_G.child.lua_get('{ require("cc").focus_prompt() }'), { false, 'no cc.nvim chat in view' })
+  eq(_G.child.api.nvim_get_current_win(), _G.child.lua_get('_G._win'))
+  eq(_G.child.api.nvim_get_mode().mode, 'n')
+end
+
 return T
