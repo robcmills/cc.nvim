@@ -514,6 +514,31 @@ T['close']['without an argument closes the current instance'] = function()
   eq(r.valid, false)
 end
 
+T['close']['a deliberate close does not warn about the SIGTERM exit code'] = function()
+  _G.child.lua(INSTALL_FAKE .. [==[
+    local cc = require('cc')
+    local warnings = {}
+    local orig_notify = vim.notify
+    vim.notify = function(msg, level)
+      if level == vim.log.levels.WARN then table.insert(warnings, msg) end
+    end
+    local closed = cc.open({ focus = false })
+    local closed_ctx = _G._fake_provider.ctx
+    cc.close(closed)
+    closed_ctx.on_exit(143)
+    local after_close = #warnings
+    local crashed = cc.open({ focus = false })
+    _G._fake_provider.ctx.on_exit(1)
+    vim.notify = orig_notify
+    cc.close(crashed)
+    _G._r = { after_close = after_close, warnings = warnings }
+  ]==] .. RESTORE_FAKE)
+  local r = _G.child.lua_get('_G._r')
+  eq(r.after_close, 0)
+  eq(#r.warnings, 1)
+  eq(r.warnings[1]:find('exited with code 1', 1, true) ~= nil, true)
+end
+
 T['focus_prompt'] = MiniTest.new_set()
 
 T['focus_prompt']['from the output in normal mode: prompt, end of text, insert'] = function()

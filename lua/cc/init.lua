@@ -666,6 +666,10 @@ local function attach_provider(inst, opts)
     vim.notify('cc.nvim: ' .. tostring(perr), vim.log.levels.ERROR)
     return false, tostring(perr)
   end
+  -- The transport this attach installs. Teardown nils or replaces
+  -- inst.process before killing it, so an exit seen while inst.process still
+  -- holds this transport is one cc.nvim did not ask for.
+  local transport
   local provider = P.attach({
     instance = inst,
     session = inst.session,
@@ -682,7 +686,9 @@ local function attach_provider(inst, opts)
     end,
     on_exit = function(code)
       require('cc.permission_prompt').close_pending(inst)
-      if code and code ~= 0 then
+      -- A deliberate close (cc.close, new session, resume) ends in SIGTERM
+      -- (143); only warn when the process died on its own.
+      if code and code ~= 0 and transport ~= nil and inst.process == transport then
         vim.notify('cc.nvim: ' .. P.name .. ' exited with code ' .. code, vim.log.levels.WARN)
       end
       if inst.output then
@@ -700,6 +706,7 @@ local function attach_provider(inst, opts)
   -- Transport surface for callers that talk to inst.process directly
   -- (teardown, :CcDumpNdjson, is_alive checks, VimLeavePre kill).
   inst.process = provider.process or provider
+  transport = inst.process
 
   local ok, err = pcall(function() provider:spawn() end)
   if not ok then
