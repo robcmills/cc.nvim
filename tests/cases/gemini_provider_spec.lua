@@ -111,6 +111,12 @@ T['handshake']['a configured model the agent is not on goes over session/set_mod
   eq(_G.child.lua_get("_G._last('session/set_model').params.modelId"), 'gemini-4-neon-low')
 end
 
+T['handshake']['spawn-time effort picks the sibling slug'] = function()
+  setup(_G.child, "{ effort = 'low' }")
+  handshake(_G.child)
+  eq(_G.child.lua_get("_G._last('session/set_model').params.modelId"), 'gemini-4-neon-low')
+end
+
 T['handshake']['spawn passes no model flag'] = function()
   setup(_G.child)
   local args = _G.child.lua_get([==[(function()

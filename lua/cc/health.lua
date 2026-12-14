@@ -63,7 +63,7 @@ local function check_gemini(h)
   if not require('cc.providers.gemini.modes').to_acp(opts.approval_mode) then
     h.error('providers.gemini.approval_mode "' .. tostring(opts.approval_mode) .. '" is not a known mode')
   end
-  h.info('auth: set by the agent (GEMINI_CLI_HOME settings / env); cc.nvim does not log in')
+  h.info('auth: the agent\'s own (agy: Google sign-in via `agy acp --login`; gemini: GEMINI_CLI_HOME settings / env); cc.nvim does not log in')
 end
 
 local function check_codex(h)
