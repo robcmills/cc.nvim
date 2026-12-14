@@ -86,6 +86,9 @@ function Gemini:spawn()
   local args = vim.list_extend({}, self.opts.args)
   if self.opts.model then vim.list_extend(args, { '-m', self.opts.model }) end
   self.transport:spawn(self.opts.cmd, args, self.opts.cwd, self.opts.env)
+  -- The launcher's pid: an ancestor of every tool the agent runs, which is
+  -- how jarvis identifies a Gemini caller (agents inventory `pid`).
+  self.pid = self.transport.pid
   self:_start_protocol()
 end
 

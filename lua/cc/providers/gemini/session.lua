@@ -10,7 +10,8 @@ local M = {}
 function M:_start_protocol()
   self.transport:request('initialize', {
     protocolVersion = 1,
-    clientCapabilities = {},
+    -- An empty Lua table encodes as a JSON array; ACP wants an object.
+    clientCapabilities = vim.empty_dict(),
     clientInfo = { name = 'cc.nvim', title = 'cc.nvim', version = require('cc').VERSION },
   }, function(_, err)
     if err then return self:_notify_error('initialize failed', err) end

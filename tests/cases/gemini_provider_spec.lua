@@ -24,11 +24,13 @@ local function setup(child, ctx_lua)
     }, %s)
     local provider = require('cc.providers.gemini').attach(ctx)
     inst.provider, inst.process = provider, provider
-    local sent = {}
+    local sent, raw = {}, {}
     provider.transport.alive = true
     provider.transport.write_line = function(_, line)
+      table.insert(raw, line)
       table.insert(sent, vim.json.decode(line, { luanil = { object = true, array = true } }))
     end
+    _G._raw = raw
     _G._bufnr, _G._session, _G._provider, _G._sent, _G._ids = bufnr, session, provider, sent, ids
     _G._feed = function(msg) provider.transport:dispatch(msg) end
     _G._update = function(u) _G._feed({ method = 'session/update', params = { sessionId = 's-1', update = u } }) end
@@ -62,7 +64,8 @@ T['handshake']['initialize then session/new with cwd and no fs capability'] = fu
   handshake(_G.child)
   local sent = _G.child.lua_get('_G._sent')
   eq(sent[1].method, 'initialize')
-  eq(sent[1].params.clientCapabilities, {})
+  eq(_G.child.lua_get('_G._raw[1]'):find('"clientCapabilities":{}', 1, true) ~= nil, true)
+  eq(_G.child.lua_get('_G._raw[2]'):find('"mcpServers":[]', 1, true) ~= nil, true)
   eq(sent[2].method, 'session/new')
   eq(sent[2].params.cwd, '/tmp/gem')
   eq(#sent, 2) -- already in default mode: no set_mode
