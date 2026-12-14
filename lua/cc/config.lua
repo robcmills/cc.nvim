@@ -224,7 +224,7 @@ local defaults = {
   prompt_placeholder = 'Write prompt here. Press <Enter> in normal mode to submit.',
 
   -- Active provider for new and resumed sessions.
-  provider = 'claude', -- 'claude' | 'codex'
+  provider = 'claude', -- 'claude' | 'codex' | 'gemini'
 
   providers = {
     claude = {
@@ -247,6 +247,15 @@ local defaults = {
       extra_args = {}, -- appended to `codex app-server`
       model = nil, -- nil → the CLI's default model
       sandbox = nil, -- nil | 'read-only' | 'workspace-write' | 'danger-full-access'
+    },
+    gemini = {
+      -- Any Agent Client Protocol agent. A launcher works too, e.g.
+      -- cmd = 'op-agent', args = { 'GEMINI_API_KEY', '--', 'gemini', '--acp' }.
+      cmd = 'gemini',
+      args = { '--acp' }, -- `-m <model>` is appended when a model is set
+      env = {}, -- merged over Neovim's environment, e.g. { GEMINI_CLI_HOME = '…' }
+      model = nil, -- nil → the CLI's default ('auto')
+      approval_mode = 'default', -- 'default' | 'autoEdit' | 'yolo' | 'plan', or a cc.nvim mode name
     },
   },
 

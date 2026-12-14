@@ -245,7 +245,27 @@ local function fetch_codex(done)
   vim.defer_fn(function() finish(nil, 'timed out') end, FETCH_TIMEOUT_MS)
 end
 
-local FETCHERS = { claude = fetch_claude, codex = fetch_codex }
+--- Gemini's catalog is what a live ACP session advertised in session/new
+--- (`models.availableModels`); no session, no catalog. Ids outside it
+--- (e.g. gemini-4-neon on 0.73) still work through :CcModel.
+---@param done fun(entries: cc.ModelEntry[]?, err: string?)
+local function fetch_gemini(done)
+  local inst = require('cc')._find_live_instance('gemini')
+  local models = inst and inst.provider and inst.provider.available_models
+  if type(models) ~= 'table' then
+    done(nil, 'no live gemini session to read models from')
+    return
+  end
+  local entries = {}
+  for _, m in ipairs(models) do
+    if type(m) == 'table' and type(m.modelId) == 'string' and m.modelId ~= '' then
+      table.insert(entries, { name = m.modelId, display = type(m.name) == 'string' and m.name or nil })
+    end
+  end
+  done(entries)
+end
+
+local FETCHERS = { claude = fetch_claude, codex = fetch_codex, gemini = fetch_gemini }
 
 --- Fetch the latest model catalogs and rewrite the cache. Asynchronous:
 --- all subprocess I/O happens on libuv pipes and results land via

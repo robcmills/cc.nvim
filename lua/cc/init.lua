@@ -739,7 +739,7 @@ end
 ---@field model string? model name or alias; may also select the provider
 ---@field effort string? reasoning effort level
 ---@field remote boolean|string? enable Remote Control (string = claude.ai title, also names the session)
----@field provider 'claude'|'codex'? explicit provider; a model that identifies another provider wins
+---@field provider 'claude'|'codex'|'gemini'? explicit provider; a model that identifies another provider wins
 ---@field cwd string? working directory for the session (default: `getcwd()`)
 ---@field name string? session title, applied through the `/rename` path
 ---@field prompt string? submitted as the first turn once the provider is spawned
@@ -2065,7 +2065,7 @@ function M.list_instances()
     local provider = inst.provider and inst.provider.name or nil
     local prompt_bufnr = inst.prompt and inst.prompt.bufnr or nil
     if type(output_bufnr) == 'number' and type(prompt_bufnr) == 'number'
-        and (provider == 'claude' or provider == 'codex') then
+        and (provider == 'claude' or provider == 'codex' or provider == 'gemini') then
       local pending = {}
       for _, entry in pairs(inst.pending_permissions or {}) do
         if entry.resolve then

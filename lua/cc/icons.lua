@@ -62,11 +62,13 @@ local UNICODE = {
 local PROVIDER_NERDFONT = {
   claude = '✻',
   codex  = '\xef\x84\xa0', -- U+F120 nf-fa-terminal 
+  gemini = '✦', -- U+2726; Nerd Fonts has no Gemini mark
 }
 
 local PROVIDER_UNICODE = {
   claude = '⁕',
   codex  = '›',
+  gemini = '✧',
 }
 
 -- Detect whether a nerdfont-aware icon plugin is loaded.

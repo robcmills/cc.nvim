@@ -1,7 +1,7 @@
 -- Provider registry: resolves the configured provider module.
 --
 -- A provider module exposes:
---   M.name                 'claude' | 'codex'
+--   M.name                 'claude' | 'codex' | 'gemini'
 --   M.capabilities         table of feature flags (see cc.ProviderCapabilities)
 --   M.attach(ctx)          build a provider instance wired to one cc.Instance
 --   M.list_history(opts, cb)         async session listing for the picker
@@ -40,9 +40,10 @@ local M = {}
 local MODULES = {
   claude = 'cc.providers.claude',
   codex = 'cc.providers.codex',
+  gemini = 'cc.providers.gemini',
 }
 
-local NAMES = { 'claude', 'codex' }
+local NAMES = { 'claude', 'codex', 'gemini' }
 
 local CLAUDE_ALIASES = {
   fable = true,
@@ -54,7 +55,7 @@ local CLAUDE_ALIASES = {
 --- Infer a provider from a model name. Returns nil for unknown/ambiguous
 --- names so callers can preserve the configured provider as the fallback.
 ---@param model any
----@return 'claude'|'codex'|nil
+---@return 'claude'|'codex'|'gemini'|nil
 function M.infer_from_model(model)
   if type(model) ~= 'string' then return nil end
   local normalized = model:match('^%s*(.-)%s*$'):lower()
@@ -73,6 +74,10 @@ function M.infer_from_model(model)
       or normalized:match('^openai/') then
     return 'codex'
   end
+  if normalized:match('^gemini%-') or normalized:match('^auto%-gemini')
+      or normalized:match('^google/gemini%-') then
+    return 'gemini'
+  end
   return nil
 end
 
@@ -88,7 +93,7 @@ end
 function M.get(name)
   local modname = MODULES[name]
   if not modname then
-    return nil, ('unknown provider %q (expected one of: claude, codex)'):format(tostring(name))
+    return nil, ('unknown provider %q (expected one of: claude, codex, gemini)'):format(tostring(name))
   end
   local ok, mod = pcall(require, modname)
   if not ok then

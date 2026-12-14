@@ -35,6 +35,7 @@ local defaults = {
   CcStlModel       = { fg = '#E4A853' }, -- unknown-provider fallback
   CcStlModelClaude = { fg = '#E4A853' },
   CcStlModelCodex  = { fg = '#ffffff' },
+  CcStlModelGemini = { fg = '#8ab4f8' },
   CcStlEffort   = { fg = '#ece95a' }, -- yellow (cool, clearly distinct from mode)
   CcStlBranch   = { fg = '#c3a6ff' }, -- light purple
   CcStlSession  = { fg = '#8ecae6' }, -- light blue

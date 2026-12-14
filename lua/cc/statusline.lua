@@ -83,6 +83,7 @@ local HL_SESSION = '%#CcStlSession#'
 local HL_MODEL_PROVIDER = {
   claude = '%#CcStlModelClaude#',
   codex = '%#CcStlModelCodex#',
+  gemini = '%#CcStlModelGemini#',
 }
 local SEP = HL_LINE .. ' ── '
 local MAX_STATUSLINE_WIDTH = 2147483647

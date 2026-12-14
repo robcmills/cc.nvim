@@ -48,6 +48,24 @@ local function check_claude(h)
   end
 end
 
+local function check_gemini(h)
+  local opts = require('cc.providers.gemini').options()
+  local exe = vim.fn.exepath(opts.cmd)
+  if exe == '' then
+    h.error('gemini command not found: ' .. opts.cmd)
+    return
+  end
+  h.ok('gemini command: ' .. exe .. ' ' .. table.concat(opts.args, ' '))
+  if opts.cmd == 'gemini' then
+    local out = vim.fn.system({ 'gemini', '--version' })
+    h.info('gemini version: ' .. vim.trim(out))
+  end
+  if not require('cc.providers.gemini.modes').to_gemini(opts.approval_mode) then
+    h.error('providers.gemini.approval_mode "' .. tostring(opts.approval_mode) .. '" is not a known mode')
+  end
+  h.info('auth: set by the agent (GEMINI_CLI_HOME settings / env); cc.nvim does not log in')
+end
+
 local function check_codex(h)
   local codex = require('cc.providers.codex')
   local opts = codex.options()
@@ -130,6 +148,8 @@ function M.check()
   h.ok('provider: ' .. provider_name)
   if provider_name == 'codex' then
     check_codex(h)
+  elseif provider_name == 'gemini' then
+    check_gemini(h)
   else
     check_claude(h)
   end

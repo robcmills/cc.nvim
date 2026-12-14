@@ -44,7 +44,7 @@ end
 
 ---@class cc.ModelCandidate
 ---@field name string
----@field provider 'claude'|'codex'
+---@field provider 'claude'|'codex'|'gemini'
 ---@field priority integer
 
 ---@return cc.ModelCandidate[]
@@ -66,13 +66,13 @@ function M.candidates()
   end
 
   local providers = require('cc.config').options.providers or {}
-  for _, provider in ipairs({ 'claude', 'codex' }) do
+  for _, provider in ipairs({ 'claude', 'codex', 'gemini' }) do
     local opts = providers[provider] or {}
     add(provider, opts.model, 0)
     add(provider, opts.auto_rename_model, 5)
   end
   local Models = require('cc.models')
-  for _, provider in ipairs({ 'claude', 'codex' }) do
+  for _, provider in ipairs({ 'claude', 'codex', 'gemini' }) do
     for _, entry in ipairs(Models.cached(provider)) do
       add(provider, entry.name, 10)
     end
@@ -109,7 +109,7 @@ end
 --- Resolve a model name, shorthand, or small typo.
 ---@param input any
 ---@return string? model
----@return 'claude'|'codex'|nil provider
+---@return 'claude'|'codex'|'gemini'|nil provider
 ---@return 'exact'|'shorthand'|'fuzzy'|'ambiguous'|'unknown' status
 ---@return string[] suggestions
 function M.resolve(input)
@@ -211,7 +211,7 @@ end
 
 --- Fuzzy-ranked model names for command-line completion.
 ---@param query string?
----@param provider 'claude'|'codex'|nil
+---@param provider 'claude'|'codex'|'gemini'|nil
 ---@return string[]
 function M.complete(query, provider)
   query = trim(query):lower()

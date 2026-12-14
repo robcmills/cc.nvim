@@ -44,7 +44,7 @@ end
 function M.parse_resume_args(fargs)
   local positional, remote = split_remote(fargs)
   if #positional > 1 then
-    return nil, 'cc.nvim: :CcResume [id|claude|codex] [remote[=name]]'
+    return nil, 'cc.nvim: :CcResume [id|claude|codex|gemini] [remote[=name]]'
   end
   return { target = positional[1], remote = remote }
 end
@@ -126,7 +126,7 @@ function M.create()
       return
     end
     local resume_opts = { remote = parsed.remote }
-    if parsed.target == 'claude' or parsed.target == 'codex' then
+    if parsed.target == 'claude' or parsed.target == 'codex' or parsed.target == 'gemini' then
       cc.history(false, parsed.target, resume_opts)
     elseif parsed.target then
       cc.resume(parsed.target, nil, resume_opts)
@@ -148,7 +148,7 @@ function M.create()
       end
       local out = {}
       if positional == 0 then
-        for _, provider in ipairs({ 'claude', 'codex' }) do
+        for _, provider in ipairs({ 'claude', 'codex', 'gemini' }) do
           if provider:sub(1, #arg_lead) == arg_lead then table.insert(out, provider) end
         end
       end
@@ -201,8 +201,8 @@ function M.create()
 
   vim.api.nvim_create_user_command('CcModelsUpdate', function(opts)
     local provider = opts.args ~= '' and opts.args or nil
-    if provider and provider ~= 'claude' and provider ~= 'codex' then
-      vim.notify('cc.nvim: :CcModelsUpdate [claude|codex]', vim.log.levels.WARN)
+    if provider and provider ~= 'claude' and provider ~= 'codex' and provider ~= 'gemini' then
+      vim.notify('cc.nvim: :CcModelsUpdate [claude|codex|gemini]', vim.log.levels.WARN)
       return
     end
     require('cc.models').update(provider and { providers = { provider } } or nil)
@@ -210,7 +210,7 @@ function M.create()
     nargs = '?',
     complete = function(arg_lead)
       local out = {}
-      for _, provider in ipairs({ 'claude', 'codex' }) do
+      for _, provider in ipairs({ 'claude', 'codex', 'gemini' }) do
         if provider:sub(1, #arg_lead) == arg_lead then table.insert(out, provider) end
       end
       return out
