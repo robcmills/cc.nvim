@@ -56,8 +56,8 @@ T['cache']['missing cache yields only configured candidates'] = function()
     models_path = '/nonexistent/cc-models-test.json',
   })]])
   eq(_G.child.lua_get([[require('cc.models').cached('claude')]]), {})
-  -- The default Claude auto_rename_model is the only configured model.
-  eq(_G.child.lua_get([[require('cc.model').complete('')]]), { 'haiku' })
+  -- Configured models only: the Gemini default and Claude's auto_rename_model.
+  eq(_G.child.lua_get([[require('cc.model').complete('')]]), { 'gemini-4-neon-high', 'haiku' })
 end
 
 --- Run cc.models.update in the child against a fake CLI and wait for it.

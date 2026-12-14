@@ -1,8 +1,8 @@
 -- ACP tool calls → the shared renderer's tool names and inputs.
 --
 -- Gemini's tool_call carries a kind, a human title (for shell, the command
--- itself), locations, and content blocks (text, or a diff for edits). There
--- is no raw input, so inputs are rebuilt from those fields in the shape the
+-- itself), locations, and content blocks (text, or a diff for edits); agy
+-- adds rawInput. Inputs are rebuilt from those fields in the shape the
 -- matching Claude tool renders.
 
 local M = {}
@@ -24,7 +24,11 @@ local function title(call)
 end
 
 local BY_KIND = {
-  execute = function(call) return 'Bash', { command = title(call), _display_summary = false } end,
+  execute = function(call)
+    -- agy sends the command in rawInput.CommandLine; Gemini CLI in the title.
+    local raw = type(call.rawInput) == 'table' and call.rawInput.CommandLine or nil
+    return 'Bash', { command = type(raw) == 'string' and raw or title(call), _display_summary = false }
+  end,
   read = function(call) return 'Read', { file_path = first_path(call) or title(call) } end,
   search = function(call) return 'Grep', { pattern = title(call) } end,
   fetch = function(call) return 'WebFetch', { url = title(call) } end,

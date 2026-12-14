@@ -45,12 +45,14 @@ function M:_on_session_ready(result)
   self.mode_id = modes.currentModeId
   if self.session then
     self.session.id = self.session_id
-    self.session.model = self.opts.model or models.currentModelId or self.session.model
+    self.session.model = models.currentModelId or self.session.model
     self.session.permission_mode = Modes.to_cc(self.mode_id)
   end
-  if self.start_mode ~= self.mode_id and Modes.offered(self.start_mode, self.available_modes) then
-    self:set_permission_mode(self.start_mode)
-  end
+  -- The model goes over ACP, not a CLI flag: agy acp has no -m.
+  local want = self.opts.model
+  if want and want ~= models.currentModelId then self:set_model(want) end
+  local start = Modes.to_acp(self.start_mode, self.available_modes)
+  if start and start ~= self.mode_id then self:set_permission_mode(start) end
   if self.on_session_id and self.session_id then self.on_session_id(self.session_id) end
   self:_refresh()
   local queued = self.queued
@@ -132,14 +134,28 @@ function M:set_model(model, cb)
   return true
 end
 
---- Switch the Gemini approval mode from a cc.nvim (Claude) mode name.
+--- Effort as the model-slug suffix (agy): a set_model to the sibling slug.
+---@param effort string
+---@param cb fun(ok: boolean, err: string?)?
+---@return boolean
+function M:set_effort(effort, cb)
+  local current = self.session and self.session.model or self.opts.model
+  local slug, err = require('cc.providers.gemini.effort').slug(current, effort, self.available_models)
+  if not slug then
+    if cb then cb(false, err) end
+    return false
+  end
+  return self:set_model(slug, cb)
+end
+
+--- Switch the ACP session mode from a cc.nvim (Claude) mode name.
 ---@param mode string
 ---@return integer|boolean? request id when sent
 function M:set_permission_mode(mode)
-  local id = Modes.to_gemini(mode)
-  if not (id and self.session_id) then return nil end
-  if not Modes.offered(id, self.available_modes) then
-    vim.notify('cc.nvim [gemini]: approval mode ' .. id .. ' is not offered by this session', vim.log.levels.WARN)
+  if not self.session_id then return nil end
+  local id = Modes.to_acp(mode, self.available_modes)
+  if not id then
+    vim.notify('cc.nvim [gemini]: no mode for ' .. tostring(mode) .. ' in this session', vim.log.levels.WARN)
     return nil
   end
   return self.transport:request('session/set_mode', { sessionId = self.session_id, modeId = id }, function(_, err)

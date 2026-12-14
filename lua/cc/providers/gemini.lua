@@ -1,7 +1,7 @@
--- Gemini provider: drives `gemini --acp` (Agent Client Protocol, JSON-RPC
--- over stdio) behind the provider interface. The command is configurable
--- so a launcher (`op-agent GEMINI_API_KEY -- gemini --acp`) or another ACP
--- agent (`agy acp`) can stand in.
+-- Gemini provider: drives an Agent Client Protocol agent (JSON-RPC over
+-- stdio) behind the provider interface. The default is `agy acp`
+-- (Antigravity CLI, Google sign-in); `gemini --acp` behind a launcher
+-- (`op-agent GEMINI_API_KEY -- gemini --acp`) works as a fallback.
 --
 -- Wire methods (Gemini CLI 0.73 AGENT_METHODS): initialize, session/new,
 -- session/load, session/prompt, session/cancel (notification),
@@ -11,7 +11,6 @@
 -- agent uses the local disk and its own shell.
 
 local Config = require('cc.config')
-local Modes = require('cc.providers.gemini.modes')
 local Transport = require('cc.providers.acp.transport')
 
 local M = {}
@@ -21,7 +20,7 @@ M.name = 'gemini'
 ---@type cc.ProviderCapabilities
 M.capabilities = {
   permission_modes = true,
-  effort = false,
+  effort = true,
   cost_usd = false,
   slash_commands = false,
   auto_rename = false,
@@ -30,12 +29,23 @@ M.capabilities = {
   remote_control = false,
 }
 
+--- True when the command runs Gemini CLI (its transcripts are readable
+--- jsonl); agy keeps conversations in SQLite that cc.nvim does not read.
+---@param opts { cmd: string, args: string[] }
+---@return boolean
+function M.is_gemini_cli(opts)
+  for _, word in ipairs(vim.list_extend({ opts.cmd }, opts.args)) do
+    if vim.fs.basename(word) == 'gemini' then return true end
+  end
+  return false
+end
+
 ---@return { cmd: string, args: string[], env: table<string,string>, model: string?, approval_mode: string }
 function M.options()
   local p = (Config.options.providers or {}).gemini or {}
   return {
-    cmd = p.cmd or 'gemini',
-    args = p.args or { '--acp' },
+    cmd = p.cmd or 'agy',
+    args = p.args or { 'acp' },
     env = p.env or {},
     model = p.model,
     approval_mode = p.approval_mode or 'default',
@@ -57,6 +67,9 @@ for k, fn in pairs(require('cc.providers.gemini.session')) do Gemini[k] = fn end
 function M.attach(ctx)
   local opts = M.options()
   if ctx.model ~= nil then opts.model = ctx.model end
+  if ctx.effort ~= nil and opts.model then
+    opts.model = require('cc.providers.gemini.effort').slug(opts.model, ctx.effort) or opts.model
+  end
   opts.cwd = ctx.cwd or vim.fn.getcwd()
   local self = setmetatable({
     name = M.name,
@@ -66,7 +79,8 @@ function M.attach(ctx)
     session = ctx.session,
     output = ctx.output,
     resume_id = ctx.resume_id,
-    start_mode = Modes.to_gemini(ctx.permission_mode) or Modes.to_gemini(opts.approval_mode) or 'default',
+    -- A cc.nvim or ACP mode name, resolved once the session lists its modes.
+    start_mode = ctx.permission_mode or opts.approval_mode or 'default',
     on_session_id = ctx.on_session_id,
     on_exit = ctx.on_exit,
     tools = {},
@@ -84,7 +98,6 @@ end
 
 function Gemini:spawn()
   local args = vim.list_extend({}, self.opts.args)
-  if self.opts.model then vim.list_extend(args, { '-m', self.opts.model }) end
   self.transport:spawn(self.opts.cmd, args, self.opts.cwd, self.opts.env)
   -- The launcher's pid: an ancestor of every tool the agent runs, which is
   -- how jarvis identifies a Gemini caller (agents inventory `pid`).
@@ -96,11 +109,6 @@ function Gemini:is_alive() return self.transport:is_alive() end
 function Gemini:close() self.transport:close() end
 function Gemini:start_dump(path) self.transport:start_dump(path) end
 function Gemini:stop_dump() self.transport:stop_dump() end
-
-function Gemini:set_effort(_, cb)
-  if cb then cb(false, 'gemini has no reasoning-effort control') end
-  return false
-end
 
 function Gemini:_refresh()
   if not self.instance then return end
@@ -136,6 +144,7 @@ end
 function M.list_history(opts, cb)
   opts = opts or {}
   local ok, entries = pcall(function()
+    if not M.is_gemini_cli(M.options()) then return {} end
     local History = require('cc.providers.gemini.history')
     return History.list(History.gemini_dir(M.options().env.GEMINI_CLI_HOME))
   end)

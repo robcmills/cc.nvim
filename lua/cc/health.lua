@@ -56,11 +56,11 @@ local function check_gemini(h)
     return
   end
   h.ok('gemini command: ' .. exe .. ' ' .. table.concat(opts.args, ' '))
-  if opts.cmd == 'gemini' then
-    local out = vim.fn.system({ 'gemini', '--version' })
-    h.info('gemini version: ' .. vim.trim(out))
+  if opts.cmd == 'gemini' or opts.cmd == 'agy' then
+    local out = vim.fn.system({ opts.cmd, '--version' })
+    h.info(opts.cmd .. ' version: ' .. vim.trim(out))
   end
-  if not require('cc.providers.gemini.modes').to_gemini(opts.approval_mode) then
+  if not require('cc.providers.gemini.modes').to_acp(opts.approval_mode) then
     h.error('providers.gemini.approval_mode "' .. tostring(opts.approval_mode) .. '" is not a known mode')
   end
   h.info('auth: set by the agent (GEMINI_CLI_HOME settings / env); cc.nvim does not log in')

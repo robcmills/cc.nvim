@@ -249,13 +249,18 @@ local defaults = {
       sandbox = nil, -- nil | 'read-only' | 'workspace-write' | 'danger-full-access'
     },
     gemini = {
-      -- Any Agent Client Protocol agent. A launcher works too, e.g.
-      -- cmd = 'op-agent', args = { 'GEMINI_API_KEY', '--', 'gemini', '--acp' }.
-      cmd = 'gemini',
-      args = { '--acp' }, -- `-m <model>` is appended when a model is set
-      env = {}, -- merged over Neovim's environment, e.g. { GEMINI_CLI_HOME = '…' }
-      model = nil, -- nil → the CLI's default ('auto')
-      approval_mode = 'default', -- 'default' | 'autoEdit' | 'yolo' | 'plan', or a cc.nvim mode name
+      -- Any Agent Client Protocol agent. Default: Antigravity CLI on a Google
+      -- sign-in. Fallback, Gemini CLI on an API key from 1Password:
+      -- cmd = 'op-agent', args = { 'GEMINI_API_KEY', '--', 'gemini', '--acp' },
+      -- env = { GEMINI_CLI_HOME = vim.fn.expand('~/.local/share/gemini-cli/home') },
+      -- model = 'gemini-4-neon'.
+      cmd = 'agy',
+      args = { 'acp' },
+      env = {}, -- merged over Neovim's environment
+      -- Set over ACP after session/new. agy slugs carry the effort level
+      -- (-low/-medium/-high/-xhigh), which /effort switches.
+      model = 'gemini-4-neon-high',
+      approval_mode = 'default', -- a cc.nvim mode name, or an ACP mode id (agy: default | accept-edits | auto | plan)
     },
   },
 

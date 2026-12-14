@@ -2,7 +2,8 @@
 -- tool calls, permission requests, cancel, model and mode switches, and
 -- local history. The transport is stubbed (write_line collects decoded
 -- messages; server messages go through transport:dispatch), so nothing
--- spawns gemini. Message shapes follow Gemini CLI 0.73's ACP code.
+-- spawns an agent. Message shapes follow agy 1.5.30 (the default) and
+-- Gemini CLI 0.73 (the fallback), as captured live.
 local helpers = dofile('tests/helpers.lua')
 local MiniTest = require('mini.test')
 local eq = MiniTest.expect.equality
@@ -40,17 +41,23 @@ local function setup(child, ctx_lua)
   ]==], ctx_lua or '{}'))
 end
 
-local function handshake(child, modes)
+local AGY_MODES = "{ currentModeId = 'default', availableModes = { { id = 'default' }, { id = 'accept-edits' }, { id = 'auto' }, { id = 'plan' } } }"
+local CLI_MODES = "{ currentModeId = 'default', availableModes = { { id = 'default' }, { id = 'autoEdit' }, { id = 'yolo' } } }"
+
+local function handshake(child, modes, current_model)
   child.lua(string.format([==[
     _G._provider:_start_protocol()
     _G._feed({ id = _G._sent[1].id, result = { protocolVersion = 1 } })
     local req = _G._last('session/new') or _G._last('session/load')
     _G._feed({ id = req.id, result = {
       sessionId = 's-1',
-      models = { currentModelId = 'auto', availableModels = { { modelId = 'auto', name = 'Auto' } } },
+      models = { currentModelId = %q, availableModels = {
+        { modelId = 'gemini-4-neon-high' }, { modelId = 'gemini-4-neon-xhigh' },
+        { modelId = 'gemini-4-neon-medium' }, { modelId = 'gemini-4-neon-low' },
+      } },
       modes = %s,
     } })
-  ]==], modes or "{ currentModeId = 'default', availableModes = { { id = 'default' }, { id = 'autoEdit' }, { id = 'yolo' } } }"))
+  ]==], current_model or 'gemini-4-neon-high', modes or AGY_MODES))
 end
 
 local function text(child)
@@ -74,17 +81,46 @@ T['handshake']['initialize then session/new with cwd and no fs capability'] = fu
   eq(_G.child.lua_get('_G._ids'), { 's-1' })
 end
 
-T['handshake']['a Claude permission mode maps to a Gemini mode at start'] = function()
+T['handshake']['acceptEdits maps to agy accept-edits'] = function()
   setup(_G.child, "{ permission_mode = 'acceptEdits' }")
   handshake(_G.child)
-  local req = _G.child.lua_get("_G._last('session/set_mode')")
-  eq(req.params.modeId, 'autoEdit')
+  eq(_G.child.lua_get("_G._last('session/set_mode').params.modeId"), 'accept-edits')
 end
 
-T['handshake']['auto has no Gemini equivalent and stays default'] = function()
+T['handshake']['acceptEdits maps to autoEdit on Gemini CLI'] = function()
+  setup(_G.child, "{ permission_mode = 'acceptEdits' }")
+  handshake(_G.child, CLI_MODES)
+  eq(_G.child.lua_get("_G._last('session/set_mode').params.modeId"), 'autoEdit')
+end
+
+T['handshake']['auto maps to agy auto'] = function()
   setup(_G.child, "{ permission_mode = 'auto' }")
   handshake(_G.child)
+  eq(_G.child.lua_get("_G._last('session/set_mode').params.modeId"), 'auto')
+end
+
+T['handshake']['auto stays default on Gemini CLI'] = function()
+  setup(_G.child, "{ permission_mode = 'auto' }")
+  handshake(_G.child, CLI_MODES)
   eq(_G.child.lua_get("_G._last('session/set_mode')"), vim.NIL)
+end
+
+T['handshake']['a configured model the agent is not on goes over session/set_model'] = function()
+  setup(_G.child, "{ model = 'gemini-4-neon-low' }")
+  handshake(_G.child)
+  eq(_G.child.lua_get("_G._last('session/set_model').params.modelId"), 'gemini-4-neon-low')
+end
+
+T['handshake']['spawn passes no model flag'] = function()
+  setup(_G.child)
+  local args = _G.child.lua_get([==[(function()
+    local got
+    _G._provider.transport.spawn = function(_, cmd, args) got = { cmd, args } end
+    _G._provider._start_protocol = function() end
+    _G._provider:spawn()
+    return got
+  end)()]==])
+  eq(args, { 'agy', { 'acp' } })
 end
 
 T['handshake']['resume uses session/load and replays history'] = function()
@@ -159,6 +195,18 @@ T['tools']['shell call renders as Bash with its result'] = function()
   ]==])
   eq(_G.child.lua_get("_G._session.tool_calls['t1'].name"), 'Bash')
   eq(_G.child.lua_get("_G._session.tool_calls['t1'].result"), 'hello')
+end
+
+T['tools']['agy shell call takes the command from rawInput.CommandLine'] = function()
+  local input = _G.child.lua_get([==[select(2, require('cc.providers.gemini.tools').for_call({
+    kind = 'execute', title = 'summary', rawInput = { CommandLine = 'ls -la', WaitMsBeforeAsync = 5000 } }))]==])
+  eq(input.command, 'ls -la')
+end
+
+T['tools']['agy permission options (allow/deny, no always) still answer an always choice'] = function()
+  local picked = _G.child.lua_get([==[require('cc.providers.gemini.permission').pick_option({
+    { optionId = 'allow', kind = 'allow_once' }, { optionId = 'deny', kind = 'reject_once' } }, 'allow', 'allow_always')]==])
+  eq(picked, 'allow')
 end
 
 T['tools']['edit diff maps to Edit old/new strings'] = function()
@@ -250,9 +298,9 @@ T['switches']['set_model sends session/set_model'] = function()
   eq(_G.child.lua_get('_G._session.model'), 'gemini-4-neon')
 end
 
-T['switches']['set_permission_mode maps bypassPermissions to yolo'] = function()
+T['switches']['set_permission_mode maps bypassPermissions to yolo on Gemini CLI'] = function()
   setup(_G.child)
-  handshake(_G.child)
+  handshake(_G.child, CLI_MODES)
   _G.child.lua([==[
     _G._provider:set_permission_mode('bypassPermissions')
     _G._feed({ id = _G._last('session/set_mode').id, result = {} })
@@ -263,8 +311,31 @@ end
 
 T['switches']['plan is refused when the session does not offer it'] = function()
   setup(_G.child)
-  handshake(_G.child)
+  handshake(_G.child, CLI_MODES)
   eq(_G.child.lua_get("_G._provider:set_permission_mode('plan')"), vim.NIL)
+end
+
+T['switches']['bypassPermissions is refused on agy'] = function()
+  setup(_G.child)
+  handshake(_G.child)
+  eq(_G.child.lua_get("_G._provider:set_permission_mode('bypassPermissions')"), vim.NIL)
+end
+
+T['switches']['effort switches the model-slug suffix'] = function()
+  setup(_G.child)
+  handshake(_G.child)
+  eq(_G.child.lua_get("_G._provider:set_effort('xhigh')"), true)
+  eq(_G.child.lua_get("_G._last('session/set_model').params.modelId"), 'gemini-4-neon-xhigh')
+  _G.child.lua("_G._provider:set_effort('max')")
+  eq(_G.child.lua_get("_G._last('session/set_model').params.modelId"), 'gemini-4-neon-xhigh')
+  _G.child.lua("_G._provider:set_effort('low')")
+  eq(_G.child.lua_get('_G._session.model'), 'gemini-4-neon-low')
+end
+
+T['switches']['effort is refused for a model without variants'] = function()
+  setup(_G.child, "{ model = 'gemini-4-neon' }")
+  handshake(_G.child, CLI_MODES, 'gemini-4-neon')
+  eq(_G.child.lua_get("_G._provider:set_effort('high')"), false)
 end
 
 T['history'] = MiniTest.new_set()
@@ -283,6 +354,13 @@ T['history']['lists transcripts with cwd from projects.json'] = function()
     return vim.tbl_map(function(e) return { e.session_id, e.title, e.cwd, e.provider } end, list)
   end)()]==])
   eq(entries, { { 'abcd1234-0000-0000-0000-000000000000', 'fix the bug', '/work/proj', 'gemini' } })
+end
+
+T['history']['agy (the default) lists nothing; Gemini CLI commands read transcripts'] = function()
+  eq(_G.child.lua_get("require('cc.providers.gemini').is_gemini_cli({ cmd = 'agy', args = { 'acp' } })"), false)
+  eq(_G.child.lua_get(
+    "require('cc.providers.gemini').is_gemini_cli({ cmd = 'op-agent', args = { 'GEMINI_API_KEY', '--', 'gemini', '--acp' } })"
+  ), true)
 end
 
 T['registry'] = MiniTest.new_set()
