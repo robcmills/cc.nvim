@@ -1143,7 +1143,11 @@ function M.submit_for(inst, text)
   end
 
   require('cc.splash').clear(inst.output.bufnr)
+  -- A submit re-pins the output to its tail. Hidden output has no cursor to
+  -- move, so clear the scrolled-away flag its last hide or turn-end jump
+  -- left; reopening then shows the tail and turn end jumps to the reply.
   inst.output:follow_tail()
+  if not inst.output:visible_window() then inst.saved_output_following_tail = true end
   inst.session:add_user_turn(text)
   inst.blocked = nil
   inst.output:render_user_turn(text)

@@ -254,6 +254,26 @@ T['hidden output scrolled away when hidden keeps its saved view'] = function()
   eq(_G.child.lua_get('_G._test_inst.saved_output_view'), { lnum = 3, topline = 1 })
 end
 
+T['a prompt sent to hidden output re-arms the jump'] = function()
+  -- A Worker report wakes an idle session whose output is hidden. Its last
+  -- turn-end jump left the saved view on that turn's reply; the report's
+  -- turn must still land on its own reply, as it does when visible.
+  setup()
+  _G.child.lua([[
+    _G._test_inst.session_name = 'test'
+    vim.cmd('enew')
+    assert(require('cc').send_prompt(_G._test_bufnr, 'go'))
+    _G._turn(1)
+    assert(require('cc').send_prompt(_G._test_bufnr, 'Worker report'))
+    _G._turn(2)
+  ]])
+  local target = find('Final 2.1')
+  local inst = _G.child.lua_get('{ view = _G._test_inst.saved_output_view, tail = _G._test_inst.saved_output_following_tail }')
+  eq(inst.view.lnum, target)
+  eq(inst.view.topline, target)
+  eq(inst.tail, false)
+end
+
 T['output in an inactive tab jumps at turn end'] = function()
   setup()
   _G.child.lua([[
@@ -392,6 +412,69 @@ T['codex turn end jumps to the final agent message'] = function()
   eq(type(target), 'number')
   eq(view().lnum, target)
   eq(view().topline, target)
+end
+
+T['codex: a report to hidden output lands on its reply'] = function()
+  _G.child.lua([==[
+    require('cc.config').setup({ provider = 'codex' })
+    local Session = require('cc.session')
+    local Output = require('cc.output')
+    local session = Session.new()
+    local output = Output.new(session, 'cc-test-output')
+    local bufnr = output:ensure_buffer()
+    vim.api.nvim_set_current_buf(bufnr)
+    vim.cmd('resize 10')
+    output:set_window(vim.api.nvim_get_current_win())
+    local inst = { session = session, output = output, session_name = 'test' }
+    local provider = require('cc.providers.codex').attach({
+      instance = inst, session = session, output = output, on_session_id = function() end,
+    })
+    provider.alive = true
+    provider._write_line = function() end
+    provider.thread_id = 'thread-1'
+    inst.provider = provider
+    inst.process = provider
+    require('cc')._register_test_instance(bufnr, inst)
+    local function feed(method, params)
+      params.threadId = 'thread-1'
+      provider:_on_message({ method = method, params = params })
+    end
+    local function message(turn, id, text)
+      feed('item/started', { turnId = turn, item = { type = 'agentMessage', id = id, text = '' } })
+      feed('item/agentMessage/delta', { turnId = turn, itemId = id, delta = text })
+      feed('item/completed', { turnId = turn, item = { type = 'agentMessage', id = id, text = text } })
+    end
+    local function turn(n)
+      local id = 'turn-' .. n
+      feed('turn/started', { turn = { id = id, items = {}, status = 'inProgress' } })
+      message(id, 'n' .. n, 'Let me look.')
+      feed('item/started', { turnId = id, item = { type = 'commandExecution', id = 'c' .. n,
+        command = 'ls', cwd = '/tmp', status = 'inProgress' } })
+      feed('item/completed', { turnId = id, item = { type = 'commandExecution', id = 'c' .. n,
+        command = 'ls', cwd = '/tmp', status = 'completed', aggregatedOutput = 'x', exitCode = 0 } })
+      local lines = {}
+      for i = 1, 30 do lines[i] = 'Codex final ' .. n .. '.' .. i end
+      message(id, 'f' .. n, table.concat(lines, '\n'))
+      feed('turn/completed', { turn = { id = id, items = {}, status = 'completed', durationMs = 10 } })
+    end
+    vim.cmd('enew')
+    assert(require('cc').send_prompt(bufnr, 'go'))
+    turn(1)
+    assert(require('cc').send_prompt(bufnr, 'Worker report'))
+    turn(2)
+    _G._test_inst = inst
+    _G._find = function(text)
+      for i, l in ipairs(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)) do
+        if vim.trim(l) == text then return i end
+      end
+    end
+  ]==])
+  local target = find('Codex final 2.1')
+  eq(type(target), 'number')
+  local inst = _G.child.lua_get('{ view = _G._test_inst.saved_output_view, tail = _G._test_inst.saved_output_following_tail }')
+  eq(inst.view.lnum, target)
+  eq(inst.view.topline, target)
+  eq(inst.tail, false)
 end
 
 T['command works on a resumed transcript'] = function()

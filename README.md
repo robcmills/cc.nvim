@@ -429,7 +429,9 @@ Because the cursor is no longer on the last line, tailing stops there: later
 output, including new turns, does not scroll the window until you move back
 to the last line (`G`). The jump also applies to an output window in another
 split or tab. If the output is hidden and was tailing when you left it, the
-jump becomes its saved view, so it reopens on the message.
+jump becomes its saved view, so it reopens on the message. Sending a prompt,
+typed or through `cc.send_prompt`, puts the output back on its tail, hidden
+or not, so that turn's reply gets the jump too.
 
 `:CcJumpToLastMessage` makes the same jump on demand, from any position and
 whether or not the option is on. It targets the most recent turn that has a
